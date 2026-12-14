@@ -5,15 +5,19 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     name: Build iOS archive
     runs-on: macos-26-intel
     timeout-minutes: 30
+    env:
+      REUSE_VERIFIED_BUILD: ${{ github.event_name == 'push' && github.event.before == '67a52f516cd55a872d4473296027cd42edf84d58' }}
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 2
       - name: Select Xcode
         run: |
           XCODE_APP="$(python3 - <<'PY'
@@ -31,7 +35,28 @@ jobs:
           uname -m
           xcodebuild -version
           xcodebuild -showsdks
+      - name: Verify entitlement templates
+        run: python3 ci/sign_for_sideload.py --test
+      - name: Validate package-only revision
+        if: env.REUSE_VERIFIED_BUILD == 'true'
+        shell: bash
+        run: |
+          git diff --name-only 67a52f516cd55a872d4473296027cd42edf84d58 HEAD
+          python3 - <<'PY'
+          import subprocess
+          paths = set(subprocess.check_output(['git','diff','--name-only','67a52f516cd55a872d4473296027cd42edf84d58','HEAD'], text=True).splitlines())
+          assert paths <= {'.github/workflows/build.yml','ci/sign_for_sideload.py'}, paths
+          PY
+      - name: Reuse previously compiled IPA
+        if: env.REUSE_VERIFIED_BUILD == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: NexusContainer-iOS
+          run-id: 49304102668
+          github-token: ${{ github.token }}
+          path: previous-build
       - name: Archive for SideStore signing
+        if: env.REUSE_VERIFIED_BUILD != 'true'
         shell: bash
         run: |
           set -o pipefail
@@ -40,25 +65,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p Payload
-          cp -R archive.xcarchive/Products/Applications/LiveContainer.app Payload/
-          rm -rf Payload/LiveContainer.app/Frameworks/SideStoreSupport.framework
-          # Preserve the upstream app and extension entitlements in the ad-hoc package.
-          # SideStore installs it only after re-signing with the user's development certificate.
-          app=Payload/LiveContainer.app
-          while IFS= read -r -d '' item; do
-            codesign --force --sign - --timestamp=none "$item"
-          done < <(find "$app" -depth \( -name '*.dylib' -o -name '*.framework' \) -print0)
-          while IFS= read -r -d '' item; do
-            ext="$(basename "$item" .appex)"
-            if [ -f "$ext/$ext.entitlements" ]; then
-              codesign --force --sign - --timestamp=none --entitlements "$ext/$ext.entitlements" "$item"
-            else
-              codesign --force --sign - --timestamp=none "$item"
-            fi
-          done < <(find "$app" -depth -name '*.appex' -print0)
-          codesign --force --sign - --timestamp=none --entitlements entitlements.xml "$app"
-          codesign --verify --deep --strict "$app"
+          if [ "$REUSE_VERIFIED_BUILD" = true ]; then
+            unzip -q previous-build/NexusContainer.ipa
+            codesign --verify --deep --strict Payload/LiveContainer.app
+          else
+            mkdir -p Payload
+            cp -R archive.xcarchive/Products/Applications/LiveContainer.app Payload/
+            rm -rf Payload/LiveContainer.app/Frameworks/SideStoreSupport.framework
+          fi
+          python3 ci/sign_for_sideload.py Payload/LiveContainer.app
           /usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' Payload/LiveContainer.app/Info.plist
           zip -q -r NexusContainer.ipa Payload -x '*/.DS_Store' '*/._*'
           python3 - <<'PY'
