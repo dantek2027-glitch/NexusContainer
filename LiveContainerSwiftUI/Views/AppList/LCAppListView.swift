@@ -83,7 +83,101 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     @State private var isViewAppeared = false
     
-    @ObservedObject var searchContext: SearchContext = SearchContext()
+    @StateObject var searchContext = SearchContext()
+    @AppStorage("NexusFavoriteAppsV1") private var favoriteStorage = "[]"
+    @State private var favoritesOnly = false
+
+    private var favoriteKeys: Set<String> {
+        guard let data = favoriteStorage.data(using: .utf8),
+              let keys = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return Set(keys)
+    }
+
+    private func favoriteKey(_ app: LCAppModel) -> String? {
+        sharedAppSortManager.getUniqueIdentifier(for: app)
+    }
+
+    private func isFavorite(_ app: LCAppModel) -> Bool {
+        guard let key = favoriteKey(app) else { return false }
+        return favoriteKeys.contains(key)
+    }
+
+    private func toggleFavorite(_ app: LCAppModel) {
+        guard let key = favoriteKey(app) else { return }
+        var keys = favoriteKeys
+        if keys.contains(key) { keys.remove(key) } else { keys.insert(key) }
+        if let data = try? JSONEncoder().encode(keys.sorted()),
+           let value = String(data: data, encoding: .utf8) { favoriteStorage = value }
+    }
+
+    private var visibleApps: [LCAppModel] {
+        favoritesOnly ? filteredApps.filter { isFavorite($0) } : filteredApps
+    }
+
+    private var nexusAccent: Color { Color(red: 0.72, green: 0.67, blue: 1) }
+
+    private var libraryHeader: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "square.stack.3d.up")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundColor(nexusAccent)
+                    .frame(width: 52, height: 52)
+                    .background(RoundedRectangle(cornerRadius: 15).fill(nexusAccent.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("NexusContainer")
+                        .font(.system(size: 21, weight: .bold))
+                        .foregroundColor(.white)
+                    Text("\(sortedApps.count) apps · \(sortedApps.filter { isFavorite($0) }.count) favoritos")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            if sharedModel.multiLCStatus != 2 {
+                Button {
+                    choosingIPA = true
+                } label: {
+                    HStack {
+                        Image(systemName: "plus")
+                        Text("Importar IPA").fontWeight(.semibold)
+                        Spacer()
+                        Image(systemName: "arrow.down.doc")
+                    }
+                    .font(.system(size: 15))
+                    .foregroundColor(Color(red: 0.08, green: 0.07, blue: 0.13))
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 14).fill(nexusAccent))
+                }
+                .buttonStyle(.plain)
+                .disabled(installprogressVisible)
+                .opacity(installprogressVisible ? 0.45 : 1)
+            }
+            HStack(spacing: 8) {
+                filterChip("Todas", icon: "square.grid.2x2", selected: !favoritesOnly) { favoritesOnly = false }
+                filterChip("Favoritos", icon: "star", selected: favoritesOnly) { favoritesOnly = true }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 20).fill(Color(red: 0.075, green: 0.075, blue: 0.105)))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+        .padding(.horizontal)
+        .padding(.top, 8)
+    }
+
+    private func filterChip(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(selected ? nexusAccent : .secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(Capsule().fill(selected ? nexusAccent.opacity(0.15) : Color.white.opacity(0.05)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
     var sortedApps: [LCAppModel] {
         return sharedAppSortManager.sortedApps
     }
@@ -131,14 +225,37 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 })
                 .hidden()
                 
-                LazyVStack {
-                    ForEach(filteredApps, id: \.self) { app in
-                        LCAppBanner(appModel: app, delegate: self)
+                libraryHeader
+                LazyVStack(spacing: 10) {
+                    ForEach(visibleApps, id: \.self) { app in
+                        HStack(spacing: 6) {
+                            LCAppBanner(appModel: app, delegate: self)
+                                .frame(height: 88)
+                            Button {
+                                toggleFavorite(app)
+                            } label: {
+                                Image(systemName: isFavorite(app) ? "star.fill" : "star")
+                                    .font(.system(size: 18, weight: .medium))
+                                    .foregroundColor(isFavorite(app) ? nexusAccent : .secondary)
+                                    .frame(width: 42, height: 56)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(favoriteKey(app) == nil)
+                            .accessibilityLabel(isFavorite(app) ? "Quitar de favoritos" : "Añadir a favoritos")
+                        }
                     }
-                    .transition(.scale)
+                    if visibleApps.isEmpty && favoritesOnly {
+                        Text("Marca una app con la estrella para añadirla a favoritos.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding()
+                    }
                 }
-                .padding()
-                .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredApps)
+                .padding(.horizontal)
+                .padding(.vertical, 12)
+                .animation(searchContext.isTyping ? nil : .easeInOut, value: visibleApps)
 
                 VStack {
                     if LCUtils.appGroupUserDefault.bool(forKey: "LCStrictHiding") {
@@ -188,7 +305,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                         .animation(searchContext.isTyping ? nil : .easeInOut, value: filteredHiddenApps)
                     }
 
-                    let appCount = sharedModel.isHiddenAppUnlocked ? filteredApps.count + filteredHiddenApps.count : filteredApps.count
+                    let appCount = sharedModel.isHiddenAppUnlocked ? visibleApps.count + filteredHiddenApps.count : visibleApps.count
                     Text(appCount > 0 || searchContext.debouncedQuery != "" ? "lc.appList.appCounter %lld".localizeWithFormat(appCount) : (sharedModel.multiLCStatus == 2 ? "lc.appList.convertToSharedToShowInLC2".loc : "lc.appList.installTip".loc))
                         .padding(.horizontal)
                         .foregroundStyle(.gray)
@@ -211,7 +328,8 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }
             }
             
-            .navigationTitle("lc.appList.myApps".loc)
+            .background(Color(red: 0.035, green: 0.035, blue: 0.051).ignoresSafeArea())
+            .navigationTitle("Biblioteca")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     if sharedModel.multiLCStatus != 2 {

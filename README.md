@@ -1,3 +1,11 @@
+# NexusContainer — fork experimental
+
+Personalización visual de [LiveContainer](https://github.com/LiveContainer/LiveContainer), bajo AGPL-3.0. Mantiene su motor, licencia, identificadores, sistema de firma y código de seguridad originales. La interfaz de biblioteca incluye favoritos locales, búsqueda, importación de IPA y colores oscuros. Los cambios están disponibles en este repositorio.
+
+La compilación de NexusContainer se entrega como artefacto de GitHub Actions para firmar e instalar con SideStore. El paquete conserva el identificador original de LiveContainer: si ya tienes LiveContainer, podría actualizarlo en vez de instalarse aparte. Haz copia de seguridad antes de cambiarlo. No se integra una copia de SideStore ni se requieren credenciales para compilar. Utiliza solamente IPAs de procedencia confiable; las aplicaciones invitadas comparten el entorno de LiveContainer y no están aisladas unas de otras. La compatibilidad depende de iOS, de la app y del proceso de firma.
+
+---
+
 <div align="center">
    <img width="217" height="217" src="./screenshots/livecontainer_icon.png" alt="Logo">
 </div>

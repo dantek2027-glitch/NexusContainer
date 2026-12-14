@@ -49,6 +49,8 @@ struct LCTabView: View {
                 }
                 .tag(LCTabIdentifier.settings)
         }
+        .preferredColorScheme(.dark)
+        .tint(Color(red: 0.72, green: 0.67, blue: 1))
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
