@@ -8,7 +8,7 @@ permissions:
 jobs:
   build:
     name: Build iOS archive
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -16,8 +16,21 @@ jobs:
           submodules: recursive
       - name: Select Xcode
         run: |
-          if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer; fi
+          XCODE_APP="$(python3 - <<'PY'
+          from pathlib import Path
+          import re
+          apps = []
+          for p in Path('/Applications').glob('Xcode_*.app'):
+              match = re.fullmatch(r'Xcode_(\d+(?:\.\d+)*)\.app', p.name)
+              if match:
+                  apps.append((tuple(map(int, match[1].split('.'))), str(p)))
+          print(max(apps)[1] if apps else '/Applications/Xcode.app')
+          PY
+          )"
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          uname -m
           xcodebuild -version
+          xcodebuild -showsdks
       - name: Archive for SideStore signing
         shell: bash
         run: |
